@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=3.0, user-scalable=yes">
+    <title>My Study Library Pro</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <script>
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    </script>
+    <style>
+        :root { 
+            --primary-color: #007bff; 
+            --bg-color: #f0f2f5; 
+            --card-bg: #fff;
+            --main-font: "Hiragino Kaku Gothic ProN", "Helvetica Neue", Arial, "Meiryo", sans-serif;
+        }
+        
+        body { 
+            margin: 0; 
+            font-family: var(--main-font); 
+            font-weight: 700; 
+            background: var(--bg-color); 
+            color: #222; 
+            height: 100vh; 
+            overflow: hidden; 
+        }
+
+        button { 
+            font-family: var(--main-font);
+            font-weight: 800;
+            background: var(--primary-color); 
+            color: white; 
+            border: none; 
+            padding: 10px 15px; 
+            border-radius: 8px; 
+            cursor: pointer; 
+        }
+
+        /* --- 本棚画面 --- */
+        #library-view { height: 100vh; overflow-y: auto; padding: 20px; box-sizing: border-box; }
+        
+        .search-container { margin-bottom: 20px; display: flex; gap: 10px; }
+        #search-input { 
+            flex-grow: 1; padding: 12px; border-radius: 10px; border: 2px solid #ddd; 
+            font-size: 1rem; font-weight: bold; font-family: var(--main-font);
+        }
+
+        .book-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 20px; margin-bottom: 100px; }
+        .book-item { position: relative; cursor: pointer; }
+        .book-item.hidden { display: none; } 
+        
+        .book-cover { 
+            width: 100%; aspect-ratio: 2/3; object-fit: cover; 
+            border-radius: 8px; box-shadow: 0 4px 10px rgba(0,0,0,0.2); 
+            background: #ccc; display: block;
+        }
+        .book-title { margin-top: 10px; font-size: 14px; text-align: center; line-height: 1.4; }
+        
+        .book-actions { position: absolute; top: 5px; right: 5px; display: flex; gap: 5px; }
+        .action-icon { 
+            width: 28px; height: 28px; border-radius: 50%; color: white; 
+            display: flex; align-items: center; justify-content: center; font-size: 14px; box-shadow: 0 2px 4px rgba(0,0,0,0.3);
+        }
+        .edit-btn { background: #28a745; }
+        .delete-btn { background: #dc3545; }
+
+        /* モーダル */
+        .modal { 
+            display: none; position: fixed; z-index: 300; top: 0; left: 0; width: 100%; height: 100%; 
+            background: rgba(0,0,0,0.6); align-items: center; justify-content: center; 
+        }
+        .modal-content { 
+            background: white; padding: 25px; border-radius: 15px; width: 90%; max-width: 400px; 
+        }
+        input[type="text"], input[type="file"] { width: 100%; padding: 10px; box-sizing: border-box; border: 2px solid #ddd; border-radius: 6px; font-weight: bold; margin-bottom: 10px; }
+
+        /* --- リーダー画面 --- */
+        #reader-view { display: none; height: 100vh; flex-direction: column; background: #222; position: fixed; top: 0; left: 0; width: 100%; z-index: 100; }
+        .toolbar { 
+            height: 55px; background: #000; color: white; display: flex; 
+            align-items: center; justify-content: space-between; padding: 0 15px; flex-shrink: 0;
+        }
+        
+        .zoom-controls { display: flex; align-items: center; gap: 8px; background: #333; padding: 5px 10px; border-radius: 20px; }
+        .zoom-btn { background: #444; padding: 5px 12px; border-radius: 50%; width: 35px; height: 35px; display: flex; align-items: center; justify-content: center; }
+
+        #canvas-container { 
+            flex-grow: 1; display: flex; justify-content: center; align-items: flex-start;
+            overflow: auto; position: relative; background: #333;
+        }
+        canvas { box-shadow: 0 0 20px rgba(0,0,0,0.5); transform-origin: top center; }
+
+        .nav-zone {
+            position: fixed; top: 55px; height: calc(100% - 55px); width: 15%; z-index: 10; cursor: pointer;
+        }
+        .nav-left { left: 0; }
+        .nav-right { right: 0; }
+
+        #loading { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(255,255,255,0.8); z-index: 400; justify-content: center; align-items: center; font-size: 1.5rem; }
+    </style>
+</head>
+<body>
+
+    <div id="loading">読み込み中...</div>
+
+    <div id="library-view">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px;">
+            <h1 style="margin:0;">📚 My Library</h1>
+            <button onclick="openModal('add')">＋ 追加</button>
+        </div>
+
+        <div class="search-container">
+            <input type="text" id="search-input" placeholder="教科書を検索..." oninput="filterBooks()">
+        </div>
+
+        <div class="book-grid" id="book-grid"></div>
+    </div>
+
+    <div id="reader-view">
+        <div class="toolbar">
+            <button onclick="closeBook()" style="background:transparent; font-size:1rem; padding: 5px;">✕ 戻る</button>
+            
+            <div class="zoom-controls">
+                <button class="zoom-btn" onclick="changeZoom(-0.1)">－</button>
+                <span id="zoom-percent" style="font-size: 0.8rem; width: 45px; text-align: center;">100%</span>
+                <button class="zoom-btn" onclick="changeZoom(0.1)">＋</button>
+            </div>
+
+            <span id="page-info" style="font-size: 0.9rem;">-- / --</span>
+        </div>
+        <div id="canvas-container">
+            <div class="nav-zone nav-left" onclick="prevPage()"></div>
+            <div class="nav-zone nav-right" onclick="nextPage()"></div>
+            <canvas id="the-canvas"></canvas>
+        </div>
+    </div>
+
+    <div id="book-modal" class="modal">
+        <div class="modal-content">
+            <h3 id="modal-title" style="margin-top:0">教科書の設定</h3>
+            <input type="hidden" id="edit-id">
+            <input type="text" id="input-title" placeholder="タイトル">
+            <div style="font-size: 0.8rem; margin-bottom:5px;">PDFファイル</div>
+            <input type="file" id="input-pdf" accept="application/pdf">
+            <div style="font-size: 0.8rem; margin-bottom:5px;">表紙画像</div>
+            <input type="file" id="input-cover" accept="image/*">
+            <div style="display: flex; gap: 10px; margin-top: 10px;">
+                <button onclick="saveBook()" style="flex:1;">保存</button>
+                <button onclick="closeModal()" style="background:#666; flex:1;">キャンセル</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const DB_NAME = 'StudyAppDB_V2';
+        const STORE_NAME = 'books';
+        let db;
+
+        async function initDB() {
+            return new Promise((resolve) => {
+                const request = indexedDB.open(DB_NAME, 2);
+                request.onsuccess = (e) => { db = e.target.result; resolve(); };
+            });
+        }
+
+        let currentPdf = null;
+        let currentPageNum = 1;
+        let totalPages = 0;
+        let activeBook = null;
+        let currentScale = 1.0; 
+
+        function filterBooks() {
+            const query = document.getElementById('search-input').value.toLowerCase();
+            const items = document.querySelectorAll('.book-item');
+            items.forEach(item => {
+                const title = item.querySelector('.book-title').innerText.toLowerCase();
+                item.classList.toggle('hidden', !title.includes(query));
+            });
+        }
+
+        function changeZoom(delta) {
+            currentScale = Math.min(Math.max(0.1, currentScale + delta), 5.0);
+            document.getElementById('zoom-percent').innerText = `${Math.round(currentScale * 100)}%`;
+            renderPage(currentPageNum);
+        }
+
+        function openModal(mode, id = null) {
+            document.getElementById('book-modal').style.display = 'flex';
+            if (mode === 'add') {
+                document.getElementById('modal-title').innerText = "教科書の追加";
+                document.getElementById('edit-id').value = "";
+                document.getElementById('input-title').value = "";
+            } else {
+                document.getElementById('modal-title').innerText = "教科書の編集";
+                document.getElementById('edit-id').value = id;
+                const tx = db.transaction([STORE_NAME], 'readonly');
+                tx.objectStore(STORE_NAME).get(id).onsuccess = (e) => {
+                    document.getElementById('input-title').value = e.target.result.title;
+                };
+            }
+        }
+
+        function closeModal() { document.getElementById('book-modal').style.display = 'none'; }
+
+        async function saveBook() {
+            const id = document.getElementById('edit-id').value;
+            const title = document.getElementById('input-title').value;
+            const pdfFile = document.getElementById('input-pdf').files[0];
+            const coverFile = document.getElementById('input-cover').files[0];
+            if (!id && !pdfFile) { alert("PDFを選択してください"); return; }
+            document.getElementById('loading').style.display = 'flex';
+            const tx = db.transaction([STORE_NAME], 'readwrite');
+            const store = tx.objectStore(STORE_NAME);
+            if (id) {
+                store.get(Number(id)).onsuccess = (e) => {
+                    const data = e.target.result;
+                    data.title = title;
+                    if (pdfFile) data.pdfBlob = pdfFile;
+                    if (coverFile) data.coverBlob = coverFile;
+                    store.put(data);
+                };
+            } else {
+                store.add({ id: Date.now(), title: title || pdfFile.name, pdfBlob: pdfFile, coverBlob: coverFile || null, lastPage: 1 });
+            }
+            tx.oncomplete = () => {
+                document.getElementById('loading').style.display = 'none';
+                closeModal();
+                loadLibrary();
+            };
+        }
+
+        async function loadLibrary() {
+            const grid = document.getElementById('book-grid');
+            grid.innerHTML = "";
+            const tx = db.transaction([STORE_NAME], 'readonly');
+            tx.objectStore(STORE_NAME).getAll().onsuccess = (e) => {
+                e.target.result.forEach(book => {
+                    const coverUrl = book.coverBlob ? URL.createObjectURL(book.coverBlob) : 'https://placehold.jp/24/cccccc/ffffff/150x200.png?text=No%20Cover';
+                    const div = document.createElement('div');
+                    div.className = 'book-item';
+                    div.innerHTML = `
+                        <img src="${coverUrl}" class="book-cover" onclick="openBook(${book.id})">
+                        <div class="book-title">${book.title}</div>
+                        <div class="book-actions">
+                            <div class="action-icon edit-btn" onclick="openModal('edit', ${book.id})">✎</div>
+                            <div class="action-icon delete-btn" onclick="deleteBook(${book.id})">×</div>
+                        </div>
+                    `;
+                    grid.appendChild(div);
+                });
+                filterBooks();
+            };
+        }
+
+        async function deleteBook(id) {
+            if (confirm("削除しますか？")) {
+                const tx = db.transaction([STORE_NAME], 'readwrite');
+                tx.objectStore(STORE_NAME).delete(id);
+                tx.oncomplete = () => loadLibrary();
+            }
+        }
+
+        // --- デフォルト拡大率の修正 ---
+        async function openBook(id) {
+            document.getElementById('loading').style.display = 'flex';
+            const tx = db.transaction([STORE_NAME], 'readonly');
+            tx.objectStore(STORE_NAME).get(id).onsuccess = async (e) => {
+                activeBook = e.target.result;
+                const pdfUrl = URL.createObjectURL(activeBook.pdfBlob);
+                currentPdf = await pdfjsLib.getDocument(pdfUrl).promise;
+                totalPages = currentPdf.numPages;
+                currentPageNum = activeBook.lastPage || 1;
+                
+                // デフォルトを100%に設定
+                currentScale = 1.0; 
+                document.getElementById('zoom-percent').innerText = `100%`;
+
+                document.getElementById('library-view').style.display = 'none';
+                document.getElementById('reader-view').style.display = 'flex';
+                
+                renderPage(currentPageNum);
+                document.getElementById('loading').style.display = 'none';
+            };
+        }
+
+        async function renderPage(num) {
+            if(!currentPdf) return;
+            const page = await currentPdf.getPage(num);
+            const canvas = document.getElementById('the-canvas');
+            const ctx = canvas.getContext('2d');
+            const viewport = page.getViewport({ scale: currentScale });
+            canvas.height = viewport.height;
+            canvas.width = viewport.width;
+            await page.render({ canvasContext: ctx, viewport: viewport }).promise;
+            document.getElementById('page-info').innerText = `${num} / ${totalPages}`;
+            currentPageNum = num;
+            activeBook.lastPage = num;
+        }
+
+        async function closeBook() {
+            const tx = db.transaction([STORE_NAME], 'readwrite');
+            tx.objectStore(STORE_NAME).put(activeBook);
+            tx.oncomplete = () => {
+                document.getElementById('library-view').style.display = 'block';
+                document.getElementById('reader-view').style.display = 'none';
+                currentPdf = null;
+            };
+        }
+
+        function nextPage() { if (currentPageNum < totalPages) renderPage(++currentPageNum); }
+        function prevPage() { if (currentPageNum > 1) renderPage(--currentPageNum); }
+
+        window.addEventListener('keydown', (e) => {
+            if (document.getElementById('reader-view').style.display === 'flex') {
+                if (e.key === "ArrowRight") nextPage();
+                if (e.key === "ArrowLeft") prevPage();
+                if (e.key === "Escape") closeBook();
+                if (e.key === "+" || e.key === ";") changeZoom(0.1);
+                if (e.key === "-" || e.key === "_") changeZoom(-0.1);
+            }
+        });
+
+        initDB().then(() => loadLibrary());
+    </script>
+</body>
+</html>
